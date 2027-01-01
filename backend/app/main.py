@@ -22,7 +22,7 @@ async def lifespan(app):
         if auth.ORIGIN not in ('http://127.0.0.1:5173','http://localhost:5173'):raise RuntimeError('Local database preview requires a loopback origin.')
         if any(not os.getenv(x) for x in ['DB_HOST','DB_PORT','DB_NAME','DB_USER','DB_PASSWORD']):raise RuntimeError('Original project .env is missing database settings.')
     yield
-app=FastAPI(title='IDEAS Retail Intelligence API',version='0.1.0',lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='IDEAS RetailIQ API',version='0.1.0',lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
 @app.middleware('http')
 async def security(request,call_next):
     if MODE in ('demo','local') and (not request.client or request.client.host not in ('127.0.0.1','::1','localhost','testclient')):

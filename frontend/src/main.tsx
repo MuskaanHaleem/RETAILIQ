@@ -375,7 +375,7 @@ const logo = (
   <div className="word">
     <img src="/ideas-logo.png" />
     <b>
-      Retail Intelligence<small>Footwear & Bags</small>
+      RetailIQ<small>Footwear & Bags</small>
     </b>
   </div>
 );
@@ -435,12 +435,12 @@ function App() {
             <br />
             Better retail performance.
           </h1>
-          <p>Footwear & Bags · Retail Intelligence</p>
+          <p>Footwear & Bags · RetailIQ</p>
         </div>
         <section>
           <img width="100" src="/ideas-logo.png" />
           <h1>Welcome back</h1>
-          <p>Sign in to your retail intelligence workspace.</p>
+          <p>Sign in to your RetailIQ workspace.</p>
           <button
             className="button primary full"
             onClick={() =>
@@ -693,7 +693,7 @@ function Home({ go, meta }: any) {
           </span>
           　0{i + 1} / 04
           <h1>
-            Retail Intelligence
+            RetailIQ
             <br />
             Footwear & Bags
           </h1>
@@ -907,7 +907,7 @@ function Workspace({ page, family, meta, go, rev, term }: any) {
     <>
       {planning&&term&&<button className="button primary drill-back" onClick={()=>originView?.target===location.hash?history.back():go(linked.has('design')?'Design-wise':'Item-wise',family)}>← Back</button>}
       <small>
-        Retail Intelligence / {family} / {page}
+        RetailIQ / {family} / {page}
       </small>
       <div className="section-line">
         <h1>
