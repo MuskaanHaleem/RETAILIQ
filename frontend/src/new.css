@@ -699,3 +699,54 @@ footer.dark {
 .leader-more,.leader-why summary{display:block;color:#24578c;font-size:12px;font-weight:600;background:none;border:none;cursor:pointer;padding:4px 0;text-align:left}
 .leader-why summary{display:list-item}
 .leader-why{font-size:12px;line-height:1.6;margin-top:4px}
+.variant-layout,.plan-totals{display:grid;grid-template-columns:minmax(285px,1fr) minmax(0,2.35fr);gap:16px;margin:18px 0}
+.variant-layout .panel{min-width:0;margin:0;padding:16px}
+.variant-layout .table-scroll{max-height:280px;overflow:auto}
+.variant-layout :is(td,th){font-size:12px;padding:9px;white-space:nowrap}
+.variant-key{display:flex;align-items:center;gap:7px;font-size:12px;margin:5px 0}
+.variant-key i{width:10px;height:10px;border-radius:2px}
+.variant-key b{margin-left:auto}
+.plan-totals{grid-template-columns:repeat(2,minmax(0,1fr))}
+.plan-totals>div{background:#f4f8fc;border-radius:12px;padding:16px}
+@media(max-width:950px){.variant-layout{grid-template-columns:minmax(0,1fr)}}
+.button.primary.drill-back{display:inline-flex;width:auto;min-height:30px;height:31px;padding:0 12px;margin:0 12px 10px 0;font-size:12px;background:#27578a;color:white;border-radius:7px}
+.ist-summary{grid-template-columns:repeat(4,minmax(0,1fr))}
+.route-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,500px),1fr));gap:16px;margin:16px 0}
+.ist-route{padding:18px;border:1px solid #d6e4f4;border-radius:15px;box-shadow:0 3px 12px #10294a08;container-type:inline-size}
+.ist-title{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.ist-title .report-photo{width:52px;height:60px;flex:none}
+.ist-title small,.ist-store strong{display:block;margin:4px 0}
+.ist-title b{margin-left:auto;background:#e6f4ef;color:#216659;font-size:12px;border-radius:20px;padding:6px 10px}
+.ist-title b.check{background:#fff3df;color:#86500d}
+.ist-path{display:grid;grid-template-columns:1fr 68px 1fr;align-items:stretch;margin:16px 0}
+.ist-store{display:flex;flex-direction:column;gap:6px;border-radius:10px;background:#f1f6fc;padding:13px;font-size:13px;overflow-wrap:anywhere}
+.ist-store:last-child{background:#edf8f5}
+.ist-store strong{flex:1;font-size:14px}
+.ist-store small{letter-spacing:.7px;font-weight:700;font-size:11px}
+.ist-store span b{float:right;font-size:15px}
+.ist-store .prediction-track{height:6px;margin:2px 0 8px;background:#dce6ee}
+.ist-move{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:4px;color:#245689;font-size:13px}
+.ist-explain{font-size:13px;color:#49617e;line-height:1.6;margin-top:10px}
+.ist-explain summary{font-weight:650;color:#245689;cursor:pointer}
+@container(max-width:420px){.ist-path{grid-template-columns:1fr}.ist-move{flex-direction:row;padding:8px}.ist-move svg{transform:rotate(90deg)}}
+@media(max-width:800px){.ist-summary{grid-template-columns:1fr 1fr}}
+.desk .overlay{z-index:250}
+.desk > div > .section-line{margin:8px 0 24px}
+.drill-back{scroll-margin-top:110px}
+
+.prediction-card .card-detail-action{margin-top:auto;width:100%}
+.prediction-card .card-detail-action .button.primary.full{width:100%;justify-content:space-between;color:white}
+.decision-list{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;margin:18px 0}
+.stock-plan .plan-scroll{overflow:auto;margin:16px 0;border-radius:10px}
+.stock-plan table{width:100%;min-width:1000px;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.stock-plan table :is(td,th){padding:12px 9px;text-align:left;white-space:normal}
+.stock-plan th{background:#183f65;color:#fff}
+.stock-plan tbody tr td{background:#eef9f6;border-bottom:2px solid white}
+.stock-plan tbody tr:first-child td{background:#eff5fc}
+.stock-plan td:first-child{width:19%;min-width:150px}
+.stock-plan td small{display:block;margin:4px 0;font-size:11px;color:#475f79}
+.stock-plan td:nth-child(6){font-size:18px;color:#1b675a}
+.stock-plan tr:first-child td:nth-child(6){color:#255a91}
+.plan-read{font-size:13px;line-height:1.65;margin:8px 0}
+.plan-read b{display:inline-block;border-radius:6px;background:#e5f5f1;color:#145f52;padding:3px 9px;margin-right:6px}
+.plan-read b.warn{background:#fff1da;color:#824600}

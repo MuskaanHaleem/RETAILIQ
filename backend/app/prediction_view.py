@@ -43,9 +43,11 @@ def scope_rows(d,f):
         d=d[q.astype(str).eq(v)]
     return d
 
-def cards(f,by,master,images,source,photo_url,search,sort,status,page,limit,mode):
+def cards(f,by,master,images,source,photo_url,search,sort,status,page,limit,mode,pace='All movers'):
     d,run=scoped_run(f)
     if run is None:return None
+    from .movement import movers
+    d=movers(d,by,pace,True)
     if d.empty:return {'rows':[],'total':0,'forecast_available':True,'source_run':run.name}
     if search:
         hit=d[['product_name','product_search_name','item_id','invent_color']].astype(str).apply(lambda s:s.str.contains(search,case=False,regex=False)).any(axis=1)

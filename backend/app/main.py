@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from .data import MODE,db,selection,bounds,enrich_detail,get_kpis,rank,get_options,json_records,asp_group,clean
 from . import auth
 from .v94_metrics import KEY
+from .movement import movers
 from .data import ROOT
 log=logging.getLogger('ideas')
 @asynccontextmanager
@@ -123,8 +124,9 @@ def product_cards(d,images,source,by):
         results.append(result)
     return results
 @app.get('/api/catalogue')
-def catalogue(f:Filters=Depends(),by:str=Query('design',pattern='^(design|item)$'),page:int=Query(1,ge=1),limit:int=Query(12,ge=1,le=48),search:str=Query('',max_length=100),sort:str=Query('sales_value',pattern='^(sales_value|sold|on_hand|sell_through)$'),u=Depends(auth.current)):
+def catalogue(f:Filters=Depends(),by:str=Query('design',pattern='^(design|item)$'),page:int=Query(1,ge=1),limit:int=Query(12,ge=1,le=48),search:str=Query('',max_length=100),sort:str=Query('sales_value',pattern='^(sales_value|sold|on_hand|sell_through)$'),u=Depends(auth.current),pace:str='All movers'):
     d,_,images,source,_,a,b,_=scoped(f)
+    d=movers(d,by,pace)
     if search:
         hit=pd.Series(False,index=d.index)
         for col in ['product_name','item_id','design','invent_color']:hit|=d[col].astype(str).str.contains(search,case=False,regex=False)
@@ -143,12 +145,12 @@ def catalogue(f:Filters=Depends(),by:str=Query('design',pattern='^(design|item)$
     rows.sort(key=lambda r:order_map.get((r['design'],r['family']) if by=='design' else r['item_id'],0))
     return {'rows':rows,'total':len(order),'start':a,'end':b}
 @app.get('/api/prediction-cards')
-def prediction_cards(f:Filters=Depends(),by:str=Query('design',pattern='^(design|item)$'),page:int=Query(1,ge=1),limit:int=Query(6,ge=1,le=24),search:str='',sort:str='sold',status:str='All products',mode:str='actual',u=Depends(auth.current)):
+def prediction_cards(f:Filters=Depends(),by:str=Query('design',pattern='^(design|item)$'),page:int=Query(1,ge=1),limit:int=Query(6,ge=1,le=24),search:str='',sort:str='sold',status:str='All products',mode:str='actual',u=Depends(auth.current),pace:str='All movers'):
     from .prediction_view import cards
     from .campaign_view import photo_url
     _,master,images,source,_=load()
     try:
-        result=cards(f,by,master,images,source,photo_url,search,sort,status,page,limit,mode)
+        result=cards(f,by,master,images,source,photo_url,search,sort,status,page,limit,mode,pace)
     except (ValueError,OSError,KeyError,TypeError) as e:
         log.exception('Saved V94 forecast could not be verified')
         raise HTTPException(503,'Saved V94 prediction run failed validation: '+str(e))
@@ -157,6 +159,7 @@ def prediction_cards(f:Filters=Depends(),by:str=Query('design',pattern='^(design
     if status not in ('All products','Data review','No net sales'):return {'rows':[],'total':0,'forecast_available':False}
     if status=='No net sales':
         d,_,images,source,_,a,b,_=scoped(f)
+        d=movers(d,by,pace)
         keys=['design','family'] if by=='design' else ['item_id']
         if search:
             hit=d[['product_name','item_id','design']].astype(str).apply(lambda x:x.str.contains(search,case=False,regex=False)).any(axis=1)
@@ -167,7 +170,7 @@ def prediction_cards(f:Filters=Depends(),by:str=Query('design',pattern='^(design
         rows=product_cards(d.merge(chosen,on=keys,how='inner'),images,source,by)
         result={'rows':rows,'total':int(group.sold.eq(0).sum())}
     else:
-        result=catalogue(f,by,page,limit,search,sort if sort in ('sold','sales_value','on_hand','sell_through') else 'sold',u)
+        result=catalogue(f,by,page,limit,search,sort if sort in ('sold','sales_value','on_hand','sell_through') else 'sold',u,pace)
     for r in result['rows']:
         r.update(expected_st=None,expected_units=None,gap=None,remaining_st=None,remaining_units=None,status='Data review')
     return {**result,'forecast_available':False}
@@ -307,3 +310,66 @@ def store_leaders(f:Filters=Depends(),u=Depends(auth.current)):
     except (ValueError,OSError,KeyError,TypeError):
         log.exception('Store ranking validation failed')
         raise HTTPException(503,'Store ranking unavailable. Check the saved run and reporting period.')
+
+@app.get('/api/planning')
+def planning(view:str=Query(pattern='^(ist|demand)$'),grain:str=Query('item',pattern='^(item|design|store|detail)$'),
+             item:str='',horizon:int=Query(15,ge=1,le=30),f:Filters=Depends(),u=Depends(auth.current)):
+    from copy import copy
+    from .planning import register,routes,frozen_frame
+    from .prediction_view import scoped_run
+    from .campaign_view import photo_url
+    raw,master,images,_,meta=load()
+    scope=copy(f)
+    scope.filters=f.filters.copy()
+    visible=None
+    if view=='ist':
+        store=scope.filters.pop('location_id')
+        profile=scope.filters.pop('profile')
+        if profile!='All':
+            visible=set(selection(master,dict(profile=profile,location_id=store)).location_id)
+        elif store!='All':visible={store}
+    try:
+        saved,run=scoped_run(scope)
+        if run is not None:
+            d=frozen_frame(saved)
+            source='Saved V94 · 1–15 Dec 2026 · '+run.name
+            start,end=f.start,f.end
+        else:
+            d,tx,_,_,_,start,end,_=scoped(scope,check_dates=True)
+            source=f'Sales {start} – {end} · Stock {meta.get("inventory_date") or "latest import"}'
+            if view=='ist':
+                if tx.attrs['missing_days']:
+                    raise HTTPException(422,'Incomplete sales dates. Select a fully recorded period for IST.')
+                d['missing_sale_row']=d.sold.isna()
+                if MODE=='demo' and str(start)[:10]=='2026-12-01' and str(end)[:10]=='2026-12-15':
+                    from .data import ROOT
+                    # Only the bundled extract reconciled against the Dec 15 refresh.
+                    digest=hashlib.sha256((ROOT/'demo'/'retail_snapshot.csv.gz').read_bytes()).hexdigest()
+                    if digest=='405d7c974aa92f9fd5975113f84bc94bc645cab31059622f5171c0186d51bd4a':
+                        d['sold']=d.sold.fillna(0)
+                        d['missing_sale_row']=False
+        related=[]
+        if item and view=='ist':
+            designs=d.loc[d.item_id.astype(str).eq(item),'design'].unique()
+            siblings=d[d.design.isin(designs)&d.branch]
+            related=json_records(siblings[['item_id','invent_color','invent_size']].drop_duplicates('item_id').sort_values('item_id'))
+        if item:d=d[d.item_id.astype(str).eq(item)]
+        if view=='ist':
+            from .planning import check_snapshot_sales,store_evidence
+            note='Only recorded sales are used. Missing sales are excluded.' if d.get('missing_sale_row',pd.Series(dtype=bool)).any() else 'Sales checked for the selected period. Zero means no net units sold.'
+            if run is not None:d,note=check_snapshot_sales(d,run)
+            audit={}
+            rows=routes(d,visible,audit)
+            from .planning import decision_context
+            decision_context(rows,d,raw,start,end,run is not None)
+            for row in rows:row['image']=photo_url(str(row['item_id']),images)
+            return dict(rows=rows,source=source,branches=int(d.loc[d.branch,'location_id'].nunique()),audit=audit,related=related,note=note,evidence=store_evidence(d) if item else [])
+        else:
+            rows=register(d,raw,end,horizon,grain,run is not None)
+            for r in rows:
+                ident=r.pop('photo_id')
+                if grain!='store':r['image']=photo_url(str(ident),images)
+        return dict(rows=rows,source=source,branches=int(d.loc[d.branch,'location_id'].nunique()))
+    except (KeyError,ValueError,OSError,TypeError) as e:
+        log.exception('Planning data could not be validated')
+        raise HTTPException(503,'Planning data failed validation. Check the snapshot and product mapping.') from e

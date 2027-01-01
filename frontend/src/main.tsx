@@ -262,7 +262,7 @@ const salesColumns = [
   { key: "asp", label: "ASP (PKR)", format: (v: any) => money(v, 2) },
   { key: "sold", label: "Net units", format: num },
 ];
-function Table({ rows, columns, name, exportable = true }: any) {
+function Table({ rows, columns, name, actions, exportable = true }: any) {
   return (
     <>
       <div className="table-scroll">
@@ -274,6 +274,7 @@ function Table({ rows, columns, name, exportable = true }: any) {
                   {c.label}
                 </th>
               ))}
+              {actions&&<th>Actions</th>}
             </tr>
           </thead>
           <tbody>
@@ -284,6 +285,7 @@ function Table({ rows, columns, name, exportable = true }: any) {
                     {c.key==="image" ? <ReportPhoto src={r[c.key]} name="Product" kind="table-thumb"/> : c.format ? c.format(r[c.key]) : (r[c.key] ?? "—")}
                   </td>
                 ))}
+                {actions&&<td>{actions(r)}</td>}
               </tr>
             ))}
           </tbody>
@@ -378,6 +380,7 @@ const logo = (
   </div>
 );
 const families = ["Home", "Shoes", "Bags"];
+let originView:{hash:string,target:string,y:number}|null=null;
 function App() {
   const [route, setRoute] = useState(location.hash),
     [pin, setPin] = useState(false),
@@ -389,6 +392,14 @@ function App() {
     const h = () => {
       setRoute(location.hash);
       setPop("");
+      const prior=originView;
+      if(prior&&location.hash!==prior.target){
+        originView=null;
+        if(location.hash===prior.hash){
+          requestAnimationFrame(()=>requestAnimationFrame(()=>window.scrollTo(0,prior.y)));
+          return;
+        }
+      }
       window.scrollTo(0, 0);
     };
     window.addEventListener("hashchange", h);
@@ -482,7 +493,7 @@ function App() {
           />
         </form>
         <span className="stamp">
-          {me.mode === "demo" ? "Snapshot" : "Sales to"}{" "}
+          {me.mode === "demo" ? "Snapshot" : "DB sales to"}{" "}
           {meta && dateText(meta.last_date)}
         </span>
         <button aria-label="Data status" onClick={() => setPop("status")}>
@@ -629,7 +640,13 @@ function App() {
               <p>Administrator access required.</p>
             )
           ) : (
-            <Workspace key={page} {...{ page, family, meta, go, rev, term }} />
+            (originView?.target===route?[originView.hash,route]:[route]).map(hash=>{
+              const [,w,slug,term]=hash.split('/');
+              const page=Object.keys(slugs).find(k=>slugs[k]===slug)||'Overview';
+              return <div key={hash} style={{display:hash===route?'contents':'none'}}>
+                <Workspace {...{page,family,meta,go,rev,term}}/>
+              </div>
+            })
           )}
         </div>
       )}
@@ -873,11 +890,13 @@ function Home({ go, meta }: any) {
   );
 }
 function Workspace({ page, family, meta, go, rev, term }: any) {
-  const predictive = ["Design-wise","Item-wise","Store-wise"].includes(page);
+  const planning=['ist','demand'].includes(slugs[page]);
+  const linked=new URLSearchParams(planning?term:'');
+  const predictive = planning||["Design-wise","Item-wise","Store-wise"].includes(page);
   const [start, end] = predictive && meta.saved_run ? ["2026-12-01","2026-12-15"] : todayRange(meta, meta.settings.days),
     base: Filters = { family, start, end, store: "All" };
-  const [f, F] = useState(base),
-    [draft, D] = useState(base),
+  const [f, F] = useState<Filters>({...base,...Object.fromEntries([...linked].filter(([k])=>['start','end','item','design'].includes(k)))}),
+    [draft, D] = useState(f),
     [more, M] = useState(false);
   const campaigns = page === "Campaigns" || page === "Year-End Sale";
   const apply = (x: Filters) => {
@@ -886,6 +905,7 @@ function Workspace({ page, family, meta, go, rev, term }: any) {
   };
   return (
     <>
+      {planning&&term&&<button className="button primary drill-back" onClick={()=>originView?.target===location.hash?history.back():go(linked.has('design')?'Design-wise':'Item-wise',family)}>← Back</button>}
       <small>
         Retail Intelligence / {family} / {page}
       </small>
@@ -944,12 +964,12 @@ function Workspace({ page, family, meta, go, rev, term }: any) {
             <button className="button primary" onClick={() => apply(draft)}>
               Apply
             </button>
-            <button className="button ghost" onClick={() => apply(base)}>
+            <button className="button ghost" onClick={() => {apply(base);if(planning&&term)go(page,family)}}>
               Reset
             </button>
           </div>
           <div className="controls dates">
-            {page!=="IST recommendations" && ["start", "end"].map((x) => (
+            {["start", "end"].map((x) => (
               <input
                 key={x}
                 aria-label={x}
@@ -974,7 +994,7 @@ function Workspace({ page, family, meta, go, rev, term }: any) {
                   className="pill"
                   onClick={() => apply({ ...f, [k]: "All" })}
                 >
-                  {f[k]} ×
+                  {k==="item"?"Item ID · ":""}{f[k]} ×
                 </button>
               ))}
             {JSON.stringify(f) !== JSON.stringify(draft) && (
@@ -1000,7 +1020,7 @@ function Workspace({ page, family, meta, go, rev, term }: any) {
       ) : page === "Design-wise" || page === "Item-wise" ? (
         <PredictionGallery key={page} f={f} meta={meta} by={page==="Design-wise"?"design":"item"} />
       ) : (
-        <Report key={page+JSON.stringify(f)} f={f} view={slugs[page]} />
+        planning ? <Planning selectItem={(item:string)=>apply({...f,item})} key={JSON.stringify(f)+rev} f={{...f,item:f.item==="All"?"":f.item||""}} view={slugs[page]}/> : <Report key={page+JSON.stringify(f)} f={f} view={slugs[page]} />
       )}
     </>
   );
@@ -1041,7 +1061,7 @@ function Campaign({ family, year }: any) {
   ];
   return <>
     <div className="campaign-nav">
-      {(!year||path.length>1)&&<button className="button ghost" onClick={()=>move(path.slice(0,-1))}><ChevronLeft size={16}/> Back</button>}
+      {(stores||path.length>(year?1:0))&&<button className="button primary drill-back" onClick={()=>move(stores?path:path.slice(0,-1))}><ChevronLeft size={16}/> Back</button>}
       <button className="link" onClick={()=>move(year?['Year-End Sale']:[])}>{year?'Year-End Sale':'Campaigns'}</button>
       {path.map((v,i)=>!(year&&i===0)&&<button key={i} className="link" onClick={()=>move(path.slice(0,i+1))}>/ {v}</button>)}
       {stores&&<span>/ Stores</span>}
@@ -1084,11 +1104,171 @@ function Campaign({ family, year }: any) {
     </>)}
   </>;
 }
+function planLink(f:Filters,view:string,by:string,id:string){
+  const p=new URLSearchParams({[by]:id,start:f.start,end:f.end});
+  const target='#/'+f.family+'/'+view+'/'+p.toString();
+  originView={hash:location.hash,target,y:window.scrollY};
+  location.hash=target;
+}
+function IstButton({f,id}:any){
+  return <button className="button primary" onClick={()=>planLink(f,'ist','item',id)}>IST recommendations <ArrowLeftRight size={15}/></button>
+}
+const variantCols=[
+  {key:'item_id',label:'Item ID'},{key:'invent_color',label:'Colour'},{key:'invent_size',label:'Size'},
+  {key:'sold',label:'Sold',format:num},{key:'on_hand',label:'On hand',format:num},
+  {key:'expected_units',label:'Expected units',format:num},{key:'sell_through',label:'Actual ST',format:pct},
+  {key:'expected_st',label:'Expected ST',format:pct},{key:'gap',label:'Gap (pp)',format:num},
+  {key:'status',label:'Status'},{key:'remaining_units',label:'Remaining forecast',format:num}
+];
+const colours:Row={'Above expectation':'#296a64','On expectation':'#9bc3a4','Below expectation':'#c56764','Unavailable':'#a6b1bc','Zero net sales':'#d5a34d'};
+function VariantPanel({f}:any){
+  const [id,pick]=useState(''),[search,setSearch]=useState(''),[sort,setSort]=useState('item_id');
+  const result=useApi<Row>(query('/prediction-detail',{...f,key:f.design,by:'design'}));
+  const variants:Row[]=(result.data?.variants||[]).map((r:Row)=>({...r,status:
+    r.sell_through==null||r.expected_st==null?'Unavailable':r.sold===0?'Zero net sales':
+    r.gap>5?'Above expectation':r.gap< -5?'Below expectation':'On expectation'}));
+  const rows=variants.filter(r=>[r.item_id,r.invent_color,r.invent_size,r.status].join(' ').toLowerCase().includes(search.toLowerCase()))
+    .sort((a,b)=>sort==='item_id'?String(a.item_id).localeCompare(String(b.item_id),'en',{numeric:true}):(b[sort]??-Infinity)-(a[sort]??-Infinity));
+  const parts=Object.keys(colours).map(name=>({name,value:rows.filter(r=>r.status===name).length})).filter(x=>x.value);
+  const selected=rows.find(r=>r.item_id===id)||rows[0];
+  const item=selected?.item_id;
+  const [show,toggle]=useState(false);
+  const network=useApi<Row>(show&&item?query('/prediction-detail',{...f,store:'All',profile:'All',by:'item',key:item}):null);
+  return <><State busy={result.busy} err={result.err}/>
+    {result.data&&<><div className="variant-layout">
+    <Card title="Variant performance" sub={rows.length+' variants · '+f.design}>
+      <ResponsiveContainer width="100%" height={212}><PieChart><Pie data={parts} dataKey="value" innerRadius={63} outerRadius={99} startAngle={90} endAngle={-270} isAnimationActive={false} stroke="none">
+        {parts.map(p=><Cell key={p.name} fill={colours[p.name]}/>)}</Pie><Tooltip/></PieChart></ResponsiveContainer>
+      {parts.map(p=><div key={p.name} className="variant-key"><i style={{background:colours[p.name]}}/>{p.name}<b>{p.value} · {(100*p.value/rows.length).toFixed(1)}%</b></div>)}
+    </Card>
+    <Card title="Item and variant performance" sub="All matching variants before card pagination">
+      <Table rows={rows} columns={variantCols} name="variants"/>
+      <div className="controls"><input placeholder="Search variants" value={search} onChange={e=>setSearch(e.target.value)}/>
+      <Select label="Sort variants" value={sort} options={variantCols.filter(c=>['item_id','sold','on_hand','sell_through'].includes(c.key)).map(c=>({label:c.label,value:c.key}))} onChange={setSort}/></div>
+    </Card></div>
+    {item&&<div className="controls"><Select label="Compare an item across stores" value={item} options={rows.map(r=>({value:r.item_id,label:[r.item_id,r.invent_color,r.invent_size].join(' · ')}))} onChange={pick}/>
+    <button className="button ghost" onClick={()=>toggle(!show)}>{show?'Hide comparison':'Compare stores'}</button></div>}
+    {item&&show&&<Card title={'Cross-store performance · '+item}><State busy={network.busy} err={network.err}/>{network.data&&<Table name="store-comparison" rows={network.data.stores} columns={storeCols}/>}</Card>}</>}
+  </>
+}
+const storeCols=[{key:'location_id',label:'Store ID'},{key:'store_name',label:'Store'},...variantCols.slice(3).filter(c=>c.key!=='status')];
+function StockDecision({group}:{group:Row[]}){
+  const a=group[0], shown=group.reduce((s,r)=>s+r.units,0)
+  const units=(n:number)=>n+' unit'+(n===1?'':'s')
+  const value=(n:any)=>n==null?'—':num(n)
+  function line(r:Row,i:number){
+    const send=i===0,k=send?'from':'to',v=(key:string)=>r[k+'_'+key]
+    const other=send?r.total_out-shown:r.total_in-r.units
+    return <tr key={send?'source':r.receiver_id}>
+      <td><small>{send?'SEND FROM':'RECEIVE AT'}</small><strong>{send?r.source:r.destination}</strong>
+      {other>0&&<small>{other} units {send?'sent on other routes':'from other senders'}</small>}</td>
+      <td><b>{v('sold')} net sold</b><small>{pct(v('actual_st'))} ST</small></td>
+      <td>{value(v('30d'))} / {value(v('60d'))}</td>
+      <td>{v('last_sale')?dateText(v('last_sale')):'None in period'}<small>{v('stock_days')==null?'Daily stock unavailable':v('stock_days')+' of '+r.period_days+' days in stock'}</small></td>
+      <td>{send?'Keep ≥ '+r.reserve:'Target '+r.target}<small>{send?(r.from_stock-r.reserve)+' spare':(r.target-r.to_stock)+' short'}</small></td>
+      <td><b>{send?'−'+shown:'+'+r.units}</b></td>
+      <td><b>{v('stock')} → {send?r.sender_final:r.receiver_final}</b><small>{send?'After all sends':'After all receipts'}</small></td>
+      <td>{v('cover')==null?'No sales rate':v('cover')+' → '+v('final_cover')}</td>
+      {a.period_end==='2026-12-15'&&<td>{value(v('forecast'))}</td>}
+    </tr>
+  }
+  return <article className="ist-route stock-plan">
+    <div className="ist-title"><ReportPhoto src={a.image} name={a.design} kind="table-thumb"/>
+      <div><strong>{a.design}</strong><small>Item {a.item_id} · {a.colour}{a.size&&!['None','Unmapped'].includes(a.size)?' · Size '+a.size:''}</small></div>
+      <b>Draft · {units(shown)} to {group.length} {group.length===1?'store':'stores'}</b>
+    </div>
+    <div className="plan-scroll"><table><thead><tr>{['Store',a.period_days+'D sales','30D / 60D sold','Last net sale','Stock rule','Move','Stock · full plan','Cover · days',...(a.period_end==='2026-12-15'?['16–31 Dec forecast']:[])].map(h=><th key={h}>{h}</th>)}</tr></thead>
+      <tbody>{[a,...group].map(line)}</tbody></table></div>
+    <div className="plan-read"><strong>{dateText(a.period_start)} – {dateText(a.period_end)}</strong> · {a.total_out} of {a.from_stock} units leave {a.source} in the full draft. {a.sender_final} remain against a minimum of {a.reserve}.</div>
+    {group.map(r=><div className="plan-read" key={r.receiver_id}>
+      <b className={r.decision.startsWith('Review')?'warn':''}>{r.decision}</b> {r.destination} · {r.to_stock===0?'No stock left. ':''}
+      {r.to_sold===1?'Only one net unit sold. Check recent demand before sending. ':''}
+      {r.receiver_final<r.target?(r.target-r.receiver_final)+' units still needed after all receipts. ':'Target met after all receipts. '}
+      {r.from_forecast>r.sender_final&&'The sender’s forecast exceeds its remaining stock. '}
+      {r.to_forecast!=null&&r.to_forecast<=r.to_stock&&'Existing stock covers the saved forecast. Review before sending.'}
+    </div>)}
+    <details className="ist-explain"><summary>Why this quantity?</summary>
+    Targets use 125% of net sales rounded up. Transfers only go to stores with less stock and higher sell-through. Cover uses stock divided by average daily net sales in this period. A dash means unavailable. Check current stock and pending shipments before dispatch.
+    </details>
+  </article>
+}
+
+function TransferReview({data,err,busy,labels,f,selectItem}:any){
+  const [q,search]=useState(''),[filter,choose]=useState('All routes'),[limit,more]=useState(12);
+  const [table,toggle]=useState(false);
+  if(!data)return <State err={err} busy={busy}/>;
+  const all:Row[]=data.rows;
+  const rows=all.filter(r=>[r.design,r.item_id,r.colour,r.size,r.source,r.destination].join(' ').toLowerCase().includes(q.trim().toLowerCase())
+    &&(filter==='All routes'||(filter==='Out of stock'?r.to_stock===0:r.review===filter||r.decision===filter)));
+  const cols=Object.keys(all[0]||{}).filter(k=>k!=='image').map(key=>({key,label:labels[key]||key.replaceAll('_',' '),format:key.endsWith('_st')?pct:undefined}));
+  const groups=new Map<string,Row[]>()
+  for(const r of rows){const id=r.item_id+'|'+r.sender_id;if(!groups.has(id))groups.set(id,[]);groups.get(id)!.push(r)}
+  const a=data.audit;
+  const evidence:Row[]=data.evidence||[];
+  const noSales=evidence.some(r=>r.net_sold!=null)&&!evidence.some(r=>r.net_sold>0);
+  const reason=noSales?'No store shows positive net sales for this item in the checked data. There is no demand-based destination.':!data.branches?'No matching retail stores.':!a.checked?'No valid stock records for this selection.':!a.donors?'No store has units above its reserve.':!a.receivers?'No store with recorded demand is below its target.':'No matching route meets the stock, sell-through and store filters.';
+  return <Card title="Recommended stock transfers" sub={data.source}>
+    {!!data.related?.length&&<div className="controls"><Select label="Item in this design" options={data.related.map((r:Row)=>({value:r.item_id,label:[r.item_id,r.invent_color,r.invent_size].join(' · ')}))} value={f.item} onChange={selectItem}/></div>}
+    <div className="controls">
+      <input placeholder="Search item, design or store" value={q} onChange={e=>{search(e.target.value);more(12)}}/>
+      <Select label="Show" options={['All routes','Review low volume','Review sender forecast','Replenishment','Sender has sales','Zero net sales at sender','Out of stock']} value={filter} onChange={(v:string)=>{choose(v);more(12)}}/>
+      <button className="button ghost" onClick={()=>toggle(!table)}>{table?'Show cards':'Full table'}</button>
+      <button className="button primary" disabled={!rows.length} onClick={()=>download(rows,cols,'IST-draft')}>Export {rows.length} routes</button>
+    </div>
+    {all.length>0&&<div className="plan-totals ist-summary">{[['Routes',rows.length],['Draft units',rows.reduce((s,r)=>s+r.units,0)],['Receiving stores',new Set(rows.map(r=>r.destination)).size],['Sending stores',new Set(rows.map(r=>r.source)).size]].map(([name,n])=><div key={name}><small>{name}</small><h2>{num(n)}</h2></div>)}</div>}
+    <p className="help">{data.branches} stores · {a.checked} store/item records checked · {a.excluded} excluded · Draft only. No stock has moved.</p>
+    <p className="help">{data.note} Move shows the filtered draft. Stock and cover include all proposed routes, even those hidden by filters. Sales windows overlap.</p>
+    {!!evidence.length&&<details className="ist-explain" open={!all.length}><summary>Store check · Item {f.item} · {evidence.length} stores</summary>
+      {!all.length&&<p><b>{reason}</b> Try another variant above to check its own sales and stock.</p>}
+      <Table rows={evidence} name={'IST-check-'+f.item} columns={[
+        {key:'store_name',label:'Store'},{key:'location_id',label:'ID'},{key:'net_sold',label:'Net sold',format:num},
+        {key:'on_hand',label:'On hand',format:num},{key:'st',label:'Actual ST',format:pct},{key:'target',label:'Target units',format:num},{key:'reason',label:'Assessment'}]}/>
+    </details>}
+    <details className="ist-explain"><summary>How quantities and sell-through are calculated</summary>
+      Sell-through uses net units sold divided by sold plus original stock. The draft targets 125% of period sales, rounded up. Each sender keeps at least one unit or its target, whichever is greater. Stock before and after each move includes earlier draft allocations. A complete export can have no transaction for a stocked item. That counts as zero sales. Unconfirmed sales and missing stock are excluded. Store filters apply after network allocation.
+    </details>
+    {!rows.length&&evidence.length&&!all.length?null:!rows.length?<p className="empty">{all.length?'No results for this search or view.':reason+' '+a.donors+' potential senders · '+a.receivers+' stores below target.'}</p>:table?
+      <Table name="IST" rows={rows.slice(0,limit)} columns={cols} exportable={false}/>:
+      <div className="decision-list">{Array.from(groups.entries()).slice(0,limit).map(([key,group])=><StockDecision key={key} group={group}/>)}</div>}
+    {(table?rows.length:groups.size)>limit&&<button className="button ghost" onClick={()=>more(limit+12)}>Show more</button>}
+  </Card>
+}
+
+function Planning({f,view,selectItem}:any){
+  const ist=view==='ist';
+  const [grain,setGrain]=useState(f.design&&f.design!=='All'?'design':'item');
+  const [h,setH]=useState(f.end==='2026-12-15'?'16':'15');
+  const [q,setQ]=useState(''),[limit,more]=useState(100);
+  const {data,busy,err}=useApi<Row>(query('/planning',{...f,view,grain,horizon:h}));
+  const rows:Row[]=(data?.rows||[]).filter((r:Row)=>Object.entries(r).some(([k,v])=>k!=='image'&&String(v??'').toLowerCase().includes(q.trim().toLowerCase())));
+  const labels:Row={item_id:'Item ID',invent_size:'Size',invent_color:'Colour',store_name:'Store',location_id:'Store ID',known_stock:'On hand',l60d_net_units:'L60D sales',l30d_net_units:'L30D sales',l15d_net_units:'L15D sales',avg_sale_daily:'Avg sale / day',sales_basis:'Sales basis',rounded_avg_sale:'Rounded avg sale',stock_days_display:'Cover (days)',gross_demand:h+'D demand',stock_required:'Refill units',business_status:'Status',source:'From store',destination:'To store',from_actual_st:'From ST',to_actual_st:'To ST',from_before:'Source stock',from_after:'Source after',to_before:'Destination stock',to_after:'Destination after'};
+  if(ist)return <TransferReview {...{data,err,busy,labels,f,selectItem}}/>;
+  const keys=Object.keys(data?.rows[0]||{});
+  if(keys.includes('image')){keys.splice(keys.indexOf('image'),1);keys.splice(1,0,'image')}
+  const cols=keys.map(key=>({key,label:labels[key]||key[0].toUpperCase()+key.slice(1),format:key.endsWith('_st')?pct:typeof rows.find(r=>r[key]!=null)?.[key]==='number'?num:undefined}));
+  function total(key:string){return rows.some(r=>r[key]!=null)?num(rows.reduce((a,r)=>a+(r[key]??0),0)):'—'}
+  return <Card title={ist?'Recommended stock transfers':'Demand planning register'} sub={data?.source}>
+    <div className="controls">
+      {!ist&&<><Select label="Plan by" value={grain} options={['item','design','store','detail'].map(value=>({value,label:value==='detail'?'Item by store':value+'-wise'}))} onChange={setGrain}/>
+      <Select label="Demand period" value={h} options={['7','15','16','30'].map(value=>({value,label:value==='16'&&f.end==='2026-12-15'?'Remaining December (16 days)':value+' days'}))} onChange={setH}/></>}
+      <input placeholder="Search records" value={q} onChange={e=>setQ(e.target.value)}/>
+      <button className="button ghost" disabled={!rows.length} onClick={()=>download(rows,cols,view)}>Export {rows.length} rows</button>
+    </div>
+    <State busy={busy} err={err}/>
+    {data&&<>
+      <p className="help">{data.branches} retail stores · {ist?'Same SKU only. Lower sell-through to higher sell-through. Target stock is 125% of period sales, rounded up. Source keeps the larger of one unit or its target. Store filters apply after allocation. Draft only.':'Demand uses the first complete positive 15, 30 or 60-day sales rate through the end date. Partial stock values are provisional.'}</p>
+      {rows.length?<><div className="plan-totals">{(ist?[['Routes',num(rows.length)],['Suggested units',total('units')]]:[['On hand (known)',total('known_stock')],[h+'-day demand (known)',total('gross_demand')]]).map(([label,v])=><div key={label}><small>{label}</small><h2>{v}</h2></div>)}</div>
+      <Table rows={rows.slice(0,limit)} columns={cols} name={view} exportable={false}/>
+      {limit<rows.length&&<button className="button ghost" onClick={()=>more(limit+100)}>Show more</button>}</>:<p className="empty">{ist&&!q?'No eligible transfer. Check stock availability and sales dates, or clear filters to see other items.':'No matching records'}</p>}
+    </>}
+  </Card>
+}
+
 function PredictionGallery({f,by,explore,compare}:any) {
-  const [term,Q]=useState(''),[search,S]=useState(''),[mode,M]=useState('actual'),[status,U]=useState('All products'),[sort,T]=useState('sold'),[limit,L]=useState('6'),[page,P]=useState(1),[detail,D]=useState<Row|null>(null),[table,V]=useState(false);
+  const [term,Q]=useState(''),[search,S]=useState(''),[mode,M]=useState('actual'),[pace,setPace]=useState('All movers'),[status,U]=useState('All products'),[sort,T]=useState('sold'),[limit,L]=useState('6'),[page,P]=useState(1),[detail,D]=useState<Row|null>(null),[table,V]=useState(false);
   useEffect(()=>{const t=setTimeout(()=>Q(search),250);return()=>clearTimeout(t)},[search]);
-  useEffect(()=>{P(1);D(null)},[JSON.stringify(f),term,mode,status,sort,limit,by]);
-  const result=useApi<Row>(query('/prediction-cards',{...f,by,search:term,mode,status,sort,limit:Number(limit),page}));
+  useEffect(()=>{P(1);D(null)},[JSON.stringify(f),term,mode,status,pace,sort,limit,by]);
+  const result=useApi<Row>(query('/prediction-cards',{...f,by,search:term,mode,status,pace,sort,limit:Number(limit),page}));
   const rows:Row[]=result.data?.rows||[],total=result.data?.total||0;
   const forecast=result.data?.forecast_available===true;
   const stats=(label:string,v:any,units=false)=><div className="prediction-stat"><small>{label}</small><b>{units?num(v):pct(v)}</b></div>;
@@ -1099,20 +1279,26 @@ function PredictionGallery({f,by,explore,compare}:any) {
       <p className="help">{forecast?'Saved report · 1–15 Dec 2026 actual vs expected · 16–31 Dec forecast · '+result.data?.source_run+'': 'Recorded sales and closing inventory · Expected and remaining forecast require your saved V94 December run and the 1–15 December 2026 period.'}</p>
       {mode==='actual'&&<div className="performance-options"><span>Performance</span>{['All products','Above expectation','On expectation','Below expectation','No net sales','Data review'].map(v=><label key={v}><input type="radio" checked={status===v} onChange={()=>U(v)}/>{v}</label>)}</div>}
     </div>
+    {compare&&mode==='actual'&&<VariantPanel key={JSON.stringify(f)} f={f}/>}
     <div className="section-line"><h2>{by==='design'?'Design':'Item'} catalogue</h2><div className="segmented"><button className={!table?'chosen':''} onClick={()=>V(false)} aria-label="Card view"><Grid2X2 size={16}/></button><button className={table?'chosen':''} onClick={()=>V(true)} aria-label="Table view"><List size={16}/></button></div></div>
     <div className="controls"><input placeholder="Search item, design or product…" value={search} onChange={e=>S(e.target.value)}/>
+      {!compare&&!explore&&<Select label="Sales pace" value={pace} options={['All movers','Fast movers','Slow movers','Steady movers']} onChange={setPace}/>}
       <Select label="Show first" value={sort} options={[{value:'sold',label:'Highest recorded sales'},{value:'expected',label:'Highest expected sales'},{value:'gap',label:'Largest below-expectation gap'},{value:'remaining',label:'Highest remaining forecast'},{value:'sell_through',label:'Highest actual ST'}]} onChange={T}/>
       <Select label="Cards per page" options={['6','12','24']} value={limit} onChange={L}/>
     </div>
+    {!compare&&!explore&&<p className="help">Sales pace uses actual units before search. Fast movers are in the top quarter of positive sellers. Slow movers have stock left and fall in the bottom quarter or recorded zero net sales. Ties stay together.</p>}
     <State busy={result.busy} err={result.err} empty={!!result.data&&!total}/>
     {result.data&&<>
       <div className="result-line"><b>Showing {total===0?0:(page-1)*Number(limit)+1}–{Math.min(total,page*Number(limit))} of {num(total)} products</b><span>{forecast?'Frozen V94 forecast':'Actuals only'}</span></div>
-      {table?<Table rows={rows} columns={cols} name="predictive-report"/>:<div className="pair prediction-grid product-list">{rows.map(r=><article className="prediction-card" key={r.key}>
+      {table?<Table rows={rows} columns={cols} name="predictive-report" actions={(r:Row)=><div style={{display:'flex',gap:8}}>
+        <button className="button ghost" onClick={()=>explore?explore(r):D(r)}>{explore?'Explore items':'View details'}</button>
+        {by==='item'&&<IstButton f={f} id={r.item_id}/>}</div>}/>:<div className="pair prediction-grid product-list">{rows.map(r=><article className="prediction-card" key={r.key}>
         <div className="prediction-head"><Gallery images={r.images} name={r.name}/><div className="prediction-identity"><h3>{r.name}</h3><p>Design: {r.design}</p>{by==='item'&&<><strong>Item ID: {r.item_id}</strong><p>{r.colour} · {r.size==='None'?'No size':r.size}</p></>}<p>{r.retail_price==null?'Retail price unavailable':money(r.retail_price)}</p><span className={'prediction-status '+(r.status==='Above expectation'?'positive':r.status==='Below expectation'?'negative':'')}>{r.status||'Data review'}</span></div></div>
         {mode==='actual'?<><div className="prediction-three">{stats('Recorded units',r.sold,true)}{stats('On hand',r.on_hand,true)}{stats('Supply base',r.receiving,true)}</div>
         <div className="prediction-two">{stats('Expected ST · known',r.expected_st)}{stats('Actual ST',r.sell_through)}</div>{bar('Expected',r.expected_st,'expected')}{bar('Actual',r.sell_through,'actual')}<div className="prediction-two prediction-bottom"><div><small>Performance gap</small><b>{r.gap==null?'—':(r.gap>0?'+':'')+Number(r.gap).toFixed(2)+' pp'}</b></div><div><small>Sales shortfall</small><b>{r.expected_units==null?'—':num(Math.max(0,r.expected_units-r.sold))}</b></div></div>
         <p className="help">{forecast?num(r.forecast_pairs)+' / '+num(r.recorded_pairs)+' pairs with forecasts'+(r.forecast_pairs<r.recorded_pairs?' · Partial coverage':''):'No matching saved forecast · actual recorded performance is still available.'}</p></>:<div className="prediction-hero"><small>Expected sell-through</small><b>{pct(r.remaining_st)}</b><span>16–31 December 2026</span><p>{r.remaining_units==null?'Forecast unavailable':num(r.remaining_units)+' forecast units · '+num(r.future_pairs)+' matched pairs'}</p></div>}
-        <button className="button primary full" onClick={()=>explore?explore(r):D(r)}>{explore?"Explore items":compare?"Compare across stores":"View details"} <ArrowRight size={16}/></button>
+        <div className="card-detail-action">
+        <button className="button primary full" onClick={()=>explore?explore(r):D(r)}>{explore?"Explore items":compare?"Compare across stores":"View details"} <ArrowRight size={16}/></button></div>
       </article>)}</div>}
       <div className="pagination"><button className="button ghost" disabled={page<=1} onClick={()=>P(page-1)}>Previous</button><span>{page} / {Math.max(1,Math.ceil(total/Number(limit)))}</span><button className="button primary" disabled={page*Number(limit)>=total} onClick={()=>P(page+1)}>Next</button></div>
     </>}
@@ -1173,7 +1359,7 @@ function Report({ f, view }: any) {
                 : undefined,
     }));
   if(branch) return <>
-    <div className="section-line"><button className="button ghost" onClick={()=>{if(design)setDesign(null);else setBranch(null);window.scrollTo(0,0)}}>← Back to {design?"designs":"all stores"}</button>
+    <div className="section-line"><button className="button primary drill-back" onClick={()=>{if(design)setDesign(null);else setBranch(null);window.scrollTo(0,0)}}>← Back to {design?"designs":"all stores"}</button>
     <h2>{branch.store_name} · {branch.location_id}{design?" / "+design.design:""}</h2></div>
     <div hidden={!!design}><PredictionGallery by="design" f={{...f,store:branch.location_id}} explore={(r:Row)=>{setDesign(r);window.scrollTo(0,0)}}/></div>
     {design&&<PredictionGallery by="item" f={{...f,store:branch.location_id,design:design.design}} compare/>}
@@ -1257,7 +1443,7 @@ function Rankings({f}:any){
  const next=groups.filter(k=>k!==group&&(group!=='item'||k==='store')).sort((a,b)=>['size','colour','design','store','item','subcategory'].indexOf(a)-['size','colour','design','store','item','subcategory'].indexOf(b));
  const exportCols=['rank','id','label',...(group==='item'?['colour',...(shoes?['size']:[])]:[]),'sold','sales_value','on_hand','st','asp','invalid','missing_stock','negative_stock','performance'].map(key=>({key,label:key==='st'?'Sell-through (%)':key==='invalid'?'Unverified stock rows':metrics[key]||key}));
  return <Card title={order+' '+(count==='All'?'':count+' ')+names[group].toLowerCase()+' by '+metrics[metric].toLowerCase()} sub={dateText(f.start)+' – '+dateText(f.end)+' · Net sales after returns · Latest imported stock'} action={<button className="button ghost" disabled={!ranked.length} onClick={()=>download(ranked.map(r=>({...r,st:r.st==null?null:r.st*100})),exportCols,group+'-'+order+'-'+metric)}>Export {ranked.length} rows</button>}>
- {!!path.length&&<div className="controls"><button className="button ghost" onClick={()=>back(path.length-1)}>← Back</button>{path.map((p,i)=><button key={i} className="link" onClick={()=>back(i)}>{names[p.key]} / {p.text} ×</button>)}</div>}
+ {!!path.length&&<div className="controls"><button className="button primary drill-back" onClick={()=>back(path.length-1)}>← Back</button>{path.map((p,i)=><button key={i} className="link" onClick={()=>back(i)}>{names[p.key]} / {p.text} ×</button>)}</div>}
  <div className="controls">
  <Select label="Compare" value={group} options={options(Object.fromEntries(groups.map(k=>[k,names[k]])))} onChange={(v:string)=>{G(v);T('');P(0)}}/>
  <Select label="Rank by" value={metric} options={options(metrics)} onChange={(v:string)=>{M(v);P(0)}}/>
@@ -1930,6 +2116,7 @@ function ProductDetail({ row, f, by, close, prediction }: any) {
         className="detail-drawer"
         onClick={(e) => e.stopPropagation()}
       >
+        <button className="button primary drill-back" onClick={close}>← Back</button>
         <div className="drawer-head">
           <div>
             <span className="eyebrow">{row.design}</span>
@@ -1967,30 +2154,15 @@ function ProductDetail({ row, f, by, close, prediction }: any) {
         <State busy={result.busy} err={result.err} />
         {result.data && (
           <>
-            <Card title="Colour and size breakdown">
-              <Table
-                rows={result.data.variants}
-                columns={[
-                  { key: "item_id", label: "Item ID" },
-                  { key: "invent_color", label: "Colour" },
-                  { key: "invent_size", label: "Size" },
-                  { key: "sold", label: "Sold", format: num },
-                  { key: "on_hand", label: "On hand", format: num },
-                  { key: "sell_through", label: "Actual ST", format: pct },
-                  ...(result.data.forecast_available?[{key:'expected_units',label:'Expected units',format:num},{key:'expected_st',label:'Expected ST',format:pct},{key:'remaining_units',label:'Remaining units',format:num}]:[]),
-                ]}
-                name="variants"
-              />
-            </Card>
-            <Card title="Store performance">
-              <Table
-                rows={result.data.stores}
-                columns={result.data.forecast_available?[{key:'store_name',label:'Store'},{key:'location_id',label:'Store ID'},{key:'sold',label:'Sold',format:num},{key:'on_hand',label:'On hand',format:num},{key:'sell_through',label:'Actual ST',format:pct},{key:'expected_st',label:'Expected ST',format:pct},{key:'expected_units',label:'Expected units',format:num},{key:'remaining_units',label:'Remaining units',format:num}]:salesColumns}
-                name="product_stores"
-              />
-            </Card>
+            {prediction&&<div className="plan-totals"><div><small>Expected units</small><h2>{num(row.expected_units)}</h2></div><div><small>Remaining forecast</small><h2>{num(row.remaining_units)}</h2></div></div>}
+            {by==='design'&&<Card title="Item and variant performance"><Table rows={result.data.variants} columns={variantCols.filter(c=>c.key!=='status')} name="variants"/></Card>}
+            <Card title="Cross-store performance"><Table rows={result.data.stores} columns={storeCols} name="product_stores"/></Card>
           </>
         )}
+        <div className="controls">
+          {by==='item'&&<IstButton f={f} id={row.item_id}/>}
+          <button className="button primary" onClick={()=>planLink(f,'demand',by,row.key)}>Open demand planning <ArrowRight size={16}/></button>
+        </div>
       </div>
     </div>
   );
