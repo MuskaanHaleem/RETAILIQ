@@ -1,8 +1,8 @@
-# IDEAS Retail Intelligence V12
+# RETAILIQ
 
 See DEPLOY.md for Windows verification, VPS setup and release checks. This bundle contains confidential preview data.
  
-## V12 overview chart
+## RETAILIQ overview chart
 The first two top and bottom stores appear together. Select Show full ranking groups for up to five per group. Expand the exclusion count to review eligibility. For the database chart only, stocked items with no transactions contribute their stock if all calendar dates appear in the network sales feed. This assumes complete store feeds. An incomplete store feed may mimic zero sales. The original V94 saved reports take precedence for supported dates. The database calculation is an adaptation for other periods. The eligibility minimum remains 100 units.
 
 This version restores the original React interface. There is no embedded Streamlit window. The Python API serves the prebuilt React site on one local port.
@@ -28,7 +28,7 @@ Choose Shoes or Bags → Performance rankings. Apply the reporting dates and any
 
 Preview check on December 1–15, 2026: IFS-PMP26-002 sold 16 units. Size 38 sold 6. The store quantities for size 38 total 6. This is the bundled dataset, not a live database validation.
 
-### V12 verification
+### RETAILIQ verification
 Use Net units sold to see reported ratios beside sales, including partial inventory groups. Sell-through ordering excludes Review data and defaults to at least 10 supply. Choose 1 to include low volume. When all inventory readings are missing, V94 reporting arithmetic can give 100% on positive sales. That percentage does not establish a stockout. Filtered sales and the latest inventory can have different dates.
 
 IST uses V94 saved December routes, not the old rolling estimate. If no qualifying run exists, the report explains why. No inventory is moved. The live verifier needs the parent project files. Snapshot tests use bundled data only. See the evidence directory for the checks performed.
