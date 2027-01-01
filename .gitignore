@@ -1,0 +1,22 @@
+.env
+.env.*
+!.env.example
+.venv/
+node_modules/
+__pycache__/
+dist/
+data/
+reports/
+models/
+demo/
+evidence/
+.state/
+logs/
+*.sqlite*
+*.csv
+*.xlsx
+*.parquet
+*.zip
+*.pem
+*.key
+comparison.txtgit init -b main

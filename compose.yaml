@@ -1,0 +1,38 @@
+services:
+  api:
+    build: ./backend
+    env_file: .env
+    environment:
+      IDEAS_MODE: live
+      IDEAS_DATA_ROOT: /project
+      IDEAS_STATE_DIR: /state
+    volumes:
+      - type: bind
+        source: ${IDEAS_PROJECT_PATH:?Path to the existing IDEAS project is required}/data
+        target: /project/data
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${IDEAS_PROJECT_PATH}/reports
+        target: /project/reports
+        bind:
+          create_host_path: false
+        read_only: true
+      - ideas-state:/state
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health',timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 4
+  web:
+    build: ./frontend
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped
+volumes:
+  ideas-state:

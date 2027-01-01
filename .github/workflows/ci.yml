@@ -1,0 +1,30 @@
+name: Validate application
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r backend/requirements.txt httpx==0.28.1
+      - run: python -m unittest discover -s backend/tests -v
+        env:
+          PYTHONPATH: backend
+          IDEAS_MODE: demo
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: frontend
+      - run: docker build -t ideas-api:ci backend && docker build -t ideas-web:ci frontend
+      - run: cp .env.example .env && docker compose config --quiet && bash -n ops/deploy.sh
+      - run: docker run --rm ideas-web:ci sh -c "sed -i 's/api:8000/127.0.0.1:8000/' /etc/nginx/conf.d/default.conf && nginx -t"
